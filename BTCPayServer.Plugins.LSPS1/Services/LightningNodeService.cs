@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using BTCPayServer.Configuration;
 using BTCPayServer.Data;
 using BTCPayServer.Lightning;
 using BTCPayServer.Payments;
@@ -12,31 +11,24 @@ using BTCPayServer.Services;
 using BTCPayServer.Services.Invoices;
 using BTCPayServer.Services.Stores;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace BTCPayServer.Plugins.LSPS1.Services
 {
     public class LightningNodeService
     {
         private readonly ILogger<LightningNodeService> _logger;
-        private readonly LightningClientFactoryService _lightningClientFactory;
         private readonly BTCPayNetworkProvider _networkProvider;
-        private readonly IOptions<LightningNetworkOptions> _lightningNetworkOptions;
         private readonly StoreRepository _storeRepository;
         private readonly PaymentMethodHandlerDictionary _handlers;
 
         public LightningNodeService(
             ILogger<LightningNodeService> logger,
-            LightningClientFactoryService lightningClientFactory,
             BTCPayNetworkProvider networkProvider,
-            IOptions<LightningNetworkOptions> lightningNetworkOptions,
             StoreRepository storeRepository,
             PaymentMethodHandlerDictionary handlers)
         {
             _logger = logger;
-            _lightningClientFactory = lightningClientFactory;
             _networkProvider = networkProvider;
-            _lightningNetworkOptions = lightningNetworkOptions;
             _storeRepository = storeRepository;
             _handlers = handlers;
         }
@@ -134,25 +126,9 @@ namespace BTCPayServer.Plugins.LSPS1.Services
                         return null;
                     }
                     
-                    // If connection string is empty, this might be an internal node
-                    if (string.IsNullOrEmpty(paymentMethodDetails.ConnectionString))
-                    {
-                        _logger.LogInformation("Using internal Lightning node (empty connection string is expected)");
-                        
-                        // Get internal lightning client directly if available
-                        if (_lightningNetworkOptions.Value.InternalLightningByCryptoCode.TryGetValue(network.CryptoCode, out var internalClient))
-                        {
-                            _logger.LogInformation("Using internal lightning node client");
-                            return internalClient;
-                        }
-                        
-                        _logger.LogError("No internal lightning node found for {CryptoCode}", network.CryptoCode);
-                        return null;
-                    }
-                    
-                    // Create client with connection string
-                    _logger.LogInformation("Creating Lightning client with connection string");
-                    return _lightningClientFactory.Create(paymentMethodDetails.ConnectionString, network);
+                    // Let BTCPay build the client, exactly as it does for invoices: this resolves the
+                    // internal node and applies the store's network-safety restrictions (BTCPay 2.5+).
+                    return handler.CreateLightningClient(paymentMethodDetails);
                 }
                 catch (Exception ex)
                 {
